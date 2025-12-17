@@ -1,0 +1,85 @@
+-- Report Procedures for Free Customer & Tenant Registration Module
+SET DEFINE OFF;
+
+-- R1: Detail report of active contracts by station (single cursor)
+CREATE OR REPLACE PROCEDURE rpt_active_contracts IS
+    CURSOR c_contracts IS
+        SELECT stationname,
+               tenantname,
+               shopname,
+               contractstartdate,
+               contractenddate,
+               monthlyrental
+        FROM v_active_contracts
+        ORDER BY stationname, tenantname;
+BEGIN
+    DBMS_OUTPUT.PUT_LINE(
+        RPAD('Station',20)||
+        RPAD('Tenant',20)||
+        RPAD('Shop',15)||
+        'Start       End         Rental'
+    );
+
+    FOR r IN c_contracts LOOP
+        DBMS_OUTPUT.PUT_LINE(
+            RPAD(r.stationname,20)||
+            RPAD(r.tenantname,20)||
+            RPAD(r.shopname,15)||
+            TO_CHAR(r.contractstartdate,'DD-MON-YYYY')||' '||
+            TO_CHAR(r.contractenddate,'DD-MON-YYYY')||' '||
+            TO_CHAR(r.monthlyrental,'999,999.99')
+        );
+    END LOOP;
+END;
+/
+
+-- R2: Ads booking spend by station with nested cursor
+CREATE OR REPLACE PROCEDURE rpt_ads_spend_by_station IS
+    CURSOR c_station IS
+        SELECT DISTINCT stationid, stationname
+        FROM station st
+        WHERE EXISTS (
+          SELECT 1
+          FROM v_ads_booking_summary v
+          WHERE v.stationid = st.stationid
+        );
+
+    CURSOR c_bookings(p_station_id station.stationid%TYPE) IS
+        SELECT customerid,
+               companyname,
+               startdate,
+               enddate,
+               amount,
+               paymentstatus
+        FROM v_ads_booking_summary
+        WHERE stationid = p_station_id
+        ORDER BY startdate;
+
+    v_total NUMBER := 0;
+BEGIN
+    FOR s IN c_station LOOP
+        v_total := 0;
+        DBMS_OUTPUT.PUT_LINE('Station: ' || s.stationname);
+
+        FOR b IN c_bookings(s.stationid) LOOP
+            v_total := v_total + b.amount;
+            DBMS_OUTPUT.PUT_LINE(
+                '  ' || b.companyname || ' | ' ||
+                TO_CHAR(b.startdate,'DD-MON') || ' to ' ||
+                TO_CHAR(b.enddate,'DD-MON') || ' | ' ||
+                b.paymentstatus || ' | ' ||
+                TO_CHAR(b.amount,'999,999.99')
+            );
+        END LOOP;
+
+        DBMS_OUTPUT.PUT_LINE(
+          '  Station total: ' || TO_CHAR(v_total,'999,999.99')
+        );
+        DBMS_OUTPUT.PUT_LINE(
+          '--------------------------------------------------'
+        );
+    END LOOP;
+END;
+/
+
+

@@ -1,0 +1,51 @@
+-- Triggers for Free Customer & Tenant Registration Module
+SET DEFINE OFF;
+
+-- T1: Prevent overlapping contracts for same shoplet; update shoplet availability
+CREATE OR REPLACE TRIGGER trg_contract_overlap
+BEFORE INSERT OR UPDATE ON contract
+FOR EACH ROW
+DECLARE
+    v_cnt NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_cnt
+    FROM contract c
+    WHERE c.shopletid = :NEW.shopletid
+      AND c.contractstatus = 'Active'
+      AND c.contractid != NVL(:NEW.contractid, c.contractid)
+      AND :NEW.contractstartdate < c.contractenddate
+      AND :NEW.contractenddate   > c.contractstartdate;
+
+    IF v_cnt > 0 THEN
+        RAISE_APPLICATION_ERROR(-20020,
+          'Overlapping active contract for this shoplet');
+    END IF;
+
+    IF :NEW.contractstatus = 'Active' THEN
+        UPDATE shoplet
+        SET availabilitystatus = 'Occupied'
+        WHERE shopletid = :NEW.shopletid;
+    ELSE
+        UPDATE shoplet
+        SET availabilitystatus = 'Vacant'
+        WHERE shopletid = :NEW.shopletid;
+    END IF;
+END;
+/
+
+-- T2: Auto-set contract end date and deposit on INSERT
+CREATE OR REPLACE TRIGGER trg_contract_defaults
+BEFORE INSERT ON contract
+FOR EACH ROW
+BEGIN
+    IF :NEW.contractstartdate IS NOT NULL THEN
+        :NEW.contractenddate := ADD_MONTHS(:NEW.contractstartdate, 12);
+    END IF;
+
+    IF :NEW.monthlyrental IS NOT NULL THEN
+        :NEW.depositamount := :NEW.monthlyrental * 2;
+    END IF;
+END;
+/
+
+

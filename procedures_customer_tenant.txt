@@ -1,0 +1,67 @@
+-- Stored Procedures for Free Customer & Tenant Registration Module
+SET DEFINE OFF;
+
+-- P1: Register a customer (free) with validation and audit
+CREATE OR REPLACE PROCEDURE register_customer(
+    p_name    IN customer.customername%TYPE,
+    p_company IN customer.companyname%TYPE,
+    p_phone   IN customer.phonenumber%TYPE,
+    p_email   IN customer.email%TYPE
+) AS
+    e_missing EXCEPTION; -- custom exception
+BEGIN
+    IF p_name IS NULL OR p_company IS NULL OR p_phone IS NULL OR p_email IS NULL THEN
+        RAISE e_missing;
+    END IF;
+
+    INSERT INTO customer(customerid, customername, companyname, phonenumber, email, registrationdate)
+    VALUES (NULL, p_name, p_company, p_phone, p_email, SYSDATE);
+
+    INSERT INTO registration_audit(audit_id, actor_type, created_at, details)
+    VALUES (seq_registration_audit.NEXTVAL, 'CUSTOMER', SYSTIMESTAMP,
+            'Registered ' || p_name || ' (' || p_email || ')');
+
+EXCEPTION
+    WHEN e_missing THEN
+        RAISE_APPLICATION_ERROR(-20001, 'All customer fields are required');
+    WHEN DUP_VAL_ON_INDEX THEN
+        RAISE_APPLICATION_ERROR(-20002, 'Email/phone already registered');
+END;
+/
+
+-- P2: Create tenant + contract atomically
+CREATE OR REPLACE PROCEDURE create_tenant_contract(
+    p_tenant_name  IN tenant.tenantname%TYPE,
+    p_phone        IN tenant.phonenumber%TYPE,
+    p_email        IN tenant.email%TYPE,
+    p_shoplet_id   IN contract.shopletid%TYPE,
+    p_start_date   IN DATE,
+    p_monthly_rent IN contract.monthlyrental%TYPE
+) AS
+BEGIN
+    INSERT INTO tenant(tenantid, tenantname, phonenumber, email, startdate)
+    VALUES (NULL, p_tenant_name, p_phone, p_email, NVL(p_start_date, SYSDATE));
+
+    INSERT INTO contract(contractid,
+                         contractstartdate,
+                         monthlyrental,
+                         tenantid,
+                         shopletid,
+                         paymentid,
+                         contractstatus)
+    VALUES (NULL,
+            p_start_date,
+            p_monthly_rent,
+            (SELECT MAX(tenantid) FROM tenant),
+            p_shoplet_id,
+            NULL,
+            'Active');
+
+EXCEPTION
+    WHEN OTHERS THEN
+        RAISE_APPLICATION_ERROR(-20010,
+          'Create tenant/contract failed: ' || SQLERRM);
+END;
+/
+
+
